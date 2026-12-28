@@ -1,96 +1,46 @@
-# AI File Renamer
+# AI File Renamer: Messy Filenames to snake_case, Honest Limits
 
-![Python](https://img.shields.io/badge/Python-3.10%2B-blue?logo=python) ![License](https://img.shields.io/badge/License-MIT-green) ![OpenAI](https://img.shields.io/badge/OpenAI-GPT--4o--mini-orange)
+A small Python sketch: scan one folder, read a short preview of each file, ask a model for one clean snake_case name, preview the mapping in a dry run, and rename only after an apply flag plus typed confirmation. Read the limits before pointing it at a real folder.
 
-> **Day 001 of 365 AI Projects** — Give your messy files meaningful names automatically.
+Write-up with honest limits: https://muhammadrauf.com/ai-file-renamer-messy-filenames/
 
----
+## Honest scope
 
-## Overview
+- Credit in the safer entry point (src/ai_renamer.py): dry run by default, apply flag plus typed y confirmation, suggestions collected before anything moves so a mid-batch provider failure renames nothing, collision suffixes instead of overwriting, extension forced back on, hidden files skipped, per-file permission errors caught, temperature 0.2.
+- Two implementations share this repo. The older src/file_renamer.py imports a helper package that is not in the repository and fails on startup, verified. It also has no confirmation step. Use src/ai_renamer.py only.
+- The path guard checks source files, not suggested names. A parent-directory suggested name and an absolute suggested path both moved files outside the chosen folder in verified execution. Suggested names are unvalidated model output.
+- An empty suggestion renamed a file to a hidden extension-only name, verified. Spaces, capitals, a reserved device name and a multi-line suggestion were applied unchanged, verified. An unchanged suggestion still gains a numeric suffix, verified.
+- Content-aware is uneven: text, markdown, CSV and Python files give the first 400 characters, JSON and log files get a binary stub, photographs and PDFs are named from filename, type and size alone, verified. Previews upload verbatim with no warning or redaction, and symlink previews read their target, verified.
+- System files such as Thumbs.db and desktop.ini are not skipped, verified. Any path containing a skipped directory name is skipped entirely, verified. Scanning is top-level only, confirmation is all-or-nothing, end of input crashes, and there is no undo log.
+- Existing MIT licence kept unchanged.
 
-**AI File Renamer** scans a directory, reads a short snippet of each file's content, and uses an OpenAI LLM to suggest a semantically meaningful, snake_case filename. It always runs in **dry-run mode by default**, so nothing is touched until you explicitly pass `--apply`.
-
-## Features
-
-- 🔍 **Content-aware** — reads up to 500 chars of text files; reports type/size for binaries
-- 🤖 **AI-powered** — GPT-4o-mini produces descriptive snake_case names
-- 🛡️ **Safe by default** — dry-run shows what *would* happen before committing
-- ⏭️ **Extension filtering** — skip certain file types with `--skip`
-- 📊 **Token tracking** — shows cumulative OpenAI token usage after each run
-
----
-
-## Getting Started
-
-### Prerequisites
-
-- Python 3.10+
-- An OpenAI API key
-
-### Installation
+## Installation
 
 ```bash
-# Clone the repo
-git clone https://github.com/yourusername/Day_001_AI_File_Renamer.git
-cd Day_001_AI_File_Renamer
-
-# Create and activate a virtual environment
-python -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
-
-# Install dependencies
+git clone https://github.com/muhammadrauf786/AI-File-Renamer.git
+cd AI-File-Renamer
 pip install -r requirements.txt
-
-# Set your API key
-export OPENAI_API_KEY="sk-..."
+python src/ai_renamer.py --path /path/to/folder
 ```
 
----
+Set OPENAI_API_KEY in the environment or a local .env file. File previews are uploaded to the model provider verbatim, so confirm your data policy allows it. Start with the dry run and read every suggested name before applying.
 
-## Usage
+## Testing
 
-```bash
-# Preview renames (safe — no files are changed)
-python src/file_renamer.py /path/to/your/folder
+Checked 28 December 2026. All five Python files compile. Behaviour exercised in temporary folders with invented files and stubbed model and environment libraries: README command failing on a missing helper package, parent-directory and absolute suggested names escaping the folder, empty suggestion producing a hidden extension-only name, unchanged suggestion gaining a suffix, duplicate suggestions suffixing in sequence, provider failure mid-batch renaming nothing, end of input crashing, JSON and log binary stubs, system files not skipped, non-recursive scanning, symlink preview reading its target. The suite was not run as a suite because pytest, the model library and the environment library are not installed in the check environment. No live model call was made and no real folder was renamed.
 
-# Actually rename files
-python src/file_renamer.py /path/to/your/folder --apply
+## Build order
 
-# Skip log and tmp files
-python src/file_renamer.py /path/to/your/folder --skip .log .tmp
-```
+1. Keep one implementation and point README and tests at it.
+2. Validate suggested names as bare filenames, resolved target inside the chosen folder.
+3. Normalise to real snake_case in code, empty as reported skip, identical as already clean.
+4. Bounded previews, JSON and logs as text, metadata guesses labelled, upload warning.
+5. Rename map with undo, per-file decisions, explicit recursion.
 
-### Example output
+## Contributing
 
-```
-DRY RUN — no changes will be made
-Scanning 3 file(s) in: /home/user/downloads
-
-  WOULD RENAME          report_v2_final.docx  →  quarterly_sales_report_2024.docx
-  WOULD RENAME          IMG_20240101.jpg       →  new_year_fireworks_photo.jpg
-  SKIP                  error.log              (extension excluded)
-
-Total tokens used this session: 312
-```
-
----
-
-## Project Structure
-
-```
-Day_001_AI_File_Renamer/
-├── src/
-│   └── file_renamer.py   # Core logic + CLI
-├── tests/
-│   └── test_file_renamer.py
-├── requirements.txt
-├── .gitignore
-├── LICENSE
-└── README.md
-```
-
----
+See [CONTRIBUTING.md](CONTRIBUTING.md). Keep honest limits explicit in any change.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).
