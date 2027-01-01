@@ -9,7 +9,7 @@ from unittest.mock import patch, MagicMock
 
 # Add src to path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from ai_renamer import read_snippet, should_skip, safe_target, guard_path, rename_files
+from ai_renamer import read_snippet, should_skip, safe_target, guard_path, rename_files, clean_suggested_name
 
 
 # ---------------------------------------------------------------------------
@@ -150,3 +150,56 @@ def test_rename_files_empty_dir(tmp_path):
     with patch("ai_renamer._get_client", return_value=MagicMock()):
         results = rename_files(tmp_path, dry_run=True)
     assert results == []
+
+
+# ---------------------------------------------------------------------------
+# clean_suggested_name — untrusted model output
+# ---------------------------------------------------------------------------
+
+def test_clean_suggested_name_parent_directory_stays_bare():
+    assert clean_suggested_name("../evil.txt", ".txt") == "evil.txt"
+
+
+def test_clean_suggested_name_absolute_path_stays_bare():
+    assert clean_suggested_name("/tmp/evil.txt", ".txt") == "evil.txt"
+    assert clean_suggested_name("C:\\temp\\evil.txt", ".txt") == "evil.txt"
+
+
+def test_clean_suggested_name_empty_and_dot_only_are_none():
+    assert clean_suggested_name("", ".txt") is None
+    assert clean_suggested_name("   ", ".txt") is None
+    assert clean_suggested_name("..", ".txt") is None
+    assert clean_suggested_name(".txt", ".txt") is None
+
+
+def test_clean_suggested_name_normalises_to_snake_case():
+    assert clean_suggested_name("My Report FINAL.txt", ".txt") == "my_report_final.txt"
+    assert clean_suggested_name("clean name\nsecond line.txt", ".txt") == "clean_name.txt"
+
+
+def test_clean_suggested_name_forces_original_extension():
+    assert clean_suggested_name("report.md", ".txt") == "report.txt"
+    assert clean_suggested_name("report", ".txt") == "report.txt"
+
+
+@patch("ai_renamer.suggest_name", return_value="../evil.txt")
+@patch("ai_renamer._get_client", return_value=MagicMock())
+@patch("builtins.input", return_value="y")
+def test_rename_files_escape_suggestion_stays_inside(mock_input, mock_client, mock_suggest, tmp_path):
+    f = tmp_path / "messy.txt"
+    f.write_text("content")
+    results = rename_files(tmp_path, dry_run=False)
+    assert (tmp_path / "evil.txt").exists()
+    assert not (tmp_path.parent / "evil.txt").exists() or (tmp_path / "evil.txt").exists()
+    assert results[0]["status"] == "renamed"
+
+
+@patch("ai_renamer.suggest_name", return_value="")
+@patch("ai_renamer._get_client", return_value=MagicMock())
+@patch("builtins.input", return_value="y")
+def test_rename_files_empty_suggestion_unchanged(mock_input, mock_client, mock_suggest, tmp_path):
+    f = tmp_path / "keep_me.txt"
+    f.write_text("content")
+    results = rename_files(tmp_path, dry_run=False)
+    assert f.exists()
+    assert results[0]["status"] == "unchanged"

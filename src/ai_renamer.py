@@ -19,6 +19,7 @@ import os
 import sys
 import argparse
 import mimetypes
+import re
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -106,6 +107,36 @@ def suggest_name(client: openai.OpenAI, original_name: str, snippet: str) -> str
 
 
 # ---------------------------------------------------------------------------
+# Suggested-name validation
+# ---------------------------------------------------------------------------
+
+def clean_suggested_name(proposed: str, original_ext: str):
+    """Return a bare snake_case filename, or None if nothing usable remains.
+
+    Model output is untrusted: a parent-directory or absolute suggestion
+    must never move a file outside the chosen folder, and an empty
+    suggestion must never hide a file behind an extension-only name.
+    Only the final path component is kept, then the stem is normalised
+    to lowercase snake_case and the original extension is forced back on.
+    """
+    if not proposed or not proposed.strip():
+        return None
+    first_line = proposed.strip().splitlines()[0].strip().strip('"').strip("'").strip("`")
+    # Treat both separators the same, then keep only the last component.
+    name = first_line.replace("\\", "/").rstrip("/").split("/")[-1].strip()
+    if name in ("", ".", ".."):
+        return None
+    if not Path(name).suffix and name.startswith("."):
+        # Extension-only name such as ".txt" has no stem to keep.
+        return None
+    stem = Path(name).stem if Path(name).suffix else name
+    stem = re.sub(r"[^a-z0-9]+", "_", stem.lower()).strip("_")
+    if not stem:
+        return None
+    return f"{stem}{original_ext}"
+
+
+# ---------------------------------------------------------------------------
 # Collision-safe naming
 # ---------------------------------------------------------------------------
 
@@ -177,10 +208,11 @@ def rename_files(target_dir: Path, dry_run: bool = True, skip_extensions: set = 
         snippet = read_snippet(file_path)
         proposed = suggest_name(client, file_path.name, snippet)
 
-        # Guarantee original extension is preserved
-        orig_ext = file_path.suffix
-        if Path(proposed).suffix.lower() != orig_ext.lower():
-            proposed = Path(proposed).stem + orig_ext
+        # Validate untrusted model output and force the original extension.
+        # An unusable suggestion keeps the original name, reported as
+        # unchanged below instead of renaming to a hidden or escaped path.
+        cleaned = clean_suggested_name(proposed, file_path.suffix)
+        proposed = cleaned if cleaned is not None else file_path.name
 
         suggestions.append((file_path, proposed))
         print(f"  {file_path.name}  →  {proposed}")
@@ -188,7 +220,8 @@ def rename_files(target_dir: Path, dry_run: bool = True, skip_extensions: set = 
     if dry_run:
         print(f"\n  ℹ️  Dry-run complete. Use --apply to rename files.")
         for orig_path, proposed in suggestions:
-            results.append({"original": orig_path.name, "suggested": proposed, "status": "would rename"})
+            status = "unchanged" if proposed == orig_path.name else "would rename"
+            results.append({"original": orig_path.name, "suggested": proposed, "status": status})
         return results
 
     # ── Interactive confirmation ────────────────────────────────────────────
@@ -202,7 +235,12 @@ def rename_files(target_dir: Path, dry_run: bool = True, skip_extensions: set = 
 
     print()
     for orig_path, proposed in suggestions:
+        if proposed == orig_path.name:
+            print(f"  =  UNCHANGED  {orig_path.name}")
+            results.append({"original": orig_path.name, "suggested": proposed, "status": "unchanged"})
+            continue
         try:
+            guard_path(target_dir, target_dir / proposed)
             target = safe_target(target_dir, proposed)
             orig_path.rename(target)
             print(f"  ✅ RENAMED  {orig_path.name}  →  {target.name}")
